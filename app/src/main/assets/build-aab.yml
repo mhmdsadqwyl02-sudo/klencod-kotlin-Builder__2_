@@ -1,0 +1,42 @@
+name: Build AAB
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ hashFiles('gradle/wrapper/gradle-wrapper.jar') == '' && '8.11.1' || 'wrapper' }}
+      - name: Build
+        run: |
+          if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+            sed -i 's/\r$//' gradlew
+            bash gradlew bundleRelease assembleDebug
+          else
+            gradle bundleRelease assembleDebug
+          fi
+      - name: Sign
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+          SP: ${{ secrets.KEYSTORE_PASSWORD }}
+          KA: ${{ secrets.KEY_ALIAS }}
+          KP: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS" ]; then echo "No keystore secret, skipping"; exit 0; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/key.jks"
+          find . -path '*/outputs/bundle/release/*.aab' -exec jarsigner -keystore "$RUNNER_TEMP/key.jks" -storepass:env SP -keypass:env KP {} "$KA" \;
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-aab
+          path: '**/build/outputs/bundle/release/*.aab'
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-apk
+          path: '**/build/outputs/apk/debug/*.apk'
+          if-no-files-found: ignore
